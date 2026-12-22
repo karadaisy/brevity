@@ -91,6 +91,7 @@ Brevity's URL-recognition is based very heavily on
 - 0.2.18 - unreleased:
   - add new `ellipsis`, `punctuation`, `weights`, and `lang` kwargs
   - support `link_length=None` to mean links count as normal characters
+  - add new `target_length_bytes` kwarg to limit UTF-8 encoded length in bytes, and support `target_length=None` to mean no character limit
 - 0.2.17 - 2018-03-15: Twitter's API no longer has a special carve-out for
   ccTLDs; they count as 23 characters like every other URL. Simplified the
   logic and updated the tests to match

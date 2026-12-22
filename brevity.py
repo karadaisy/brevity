@@ -146,7 +146,7 @@ def shorten(text, permalink=None, permashortlink=None, permashortcitation=None,
             target_length=WEIGHTS['maxWeightedTweetLength'],
             link_length=WEIGHTS['transformedURLLength'],
             format=FORMAT_NOTE, ellipsis=u'…', punctuation=(' (', ')'), weights=True,
-            lang=None):
+            lang=None, target_length_bytes=None):
     """Prepare note text for publishing as a tweet. Ellipsize and add a
     permalink or citation.
 
@@ -175,7 +175,11 @@ def shorten(text, permalink=None, permashortlink=None, permashortcitation=None,
     :param string permashortcitation: Citation to the original note, e.g.
       'ttk.me t4_f2', an alternative to permashortlink. If provided will be
       added to the end of all notes. (optional)
-    :param int target_length: The target overall length (default = 280)
+    :param int target_length: The target overall length, in characters. If 'None', there's no character limit. (default = 280)
+    :param int target_length_bytes: The target overall length, in UTF-8 encoded
+      bytes. If both this and 'target_length' are provided, the result will fit
+      within both. 'link_length' and 'weights' don't apply to this limit; URLs
+      count as their full length. (optional)
     :param int link_length: The t.co length for a URL. If 'None', URLs won't be special cased and will count like normal characters. (default = 23)
     :param string format: one of the FORMAT_ constants that determines
       whether to format the text like a note or an article (default = FORMAT_NOTE)
@@ -188,25 +192,6 @@ def shorten(text, permalink=None, permashortlink=None, permashortcitation=None,
 
     :return string: the final composed text
     """
-    def truncate_to_nearest_word(text, length):
-        # try stripping trailing whitespace first
-        text = text.rstrip()
-        if str_length(text) <= length:
-            return text
-        # walk backwards until we find a delimiter
-        for j in xrange(len(text) - 1, -1, -1):
-            if text[j] in DELIMITERS or lang in NON_WORD_DELIMITED_LANGS:
-                trunc = text[:j].rstrip(DELIMITERS)
-                if str_length(trunc) <= length:
-                    return trunc
-        # walk backwards ignoring delimiters
-        for j in xrange(len(text) - 1, -1, -1):
-            trunc = text[:j]
-            if str_length(trunc) <= length:
-                return trunc
-        warnings.warn('Failed to truncate text "{}" to {} characters. This indicates a logical error'.format(text, length))
-        return ''
-
     def char_length(char):
         if not weights:
             return 1
@@ -226,8 +211,47 @@ def shorten(text, permalink=None, permashortlink=None, permashortcitation=None,
             return link_length
         return str_length(token.content)
 
-    def total_length(tokens):
-        return sum(token_length(t) for t in tokens)
+    def fits(tokens):
+        """Returns True if tokens are within both target lengths.
+
+        Args:
+          tokens (list of Token)
+        """
+        if (target_length is not None
+                and sum(token_length(t) for t in tokens) > target_length):
+            return False
+
+        if (target_length_bytes is not None
+                and sum(len(t.content.encode('utf-8')) for t in tokens) > target_length_bytes):
+            return False
+
+        return True
+
+    def truncate_to_nearest_word(token, tokens):
+        """Shortens a token until all of the tokens fit in the target lengths.
+
+        Modifies token in place.
+
+        Args:
+          token (Token): text token to shorten. Must be in tokens.
+          tokens (list of Token): all tokens, including token
+        """
+        # try stripping trailing whitespace first
+        text = token.content = token.content.rstrip()
+        if fits(tokens):
+            return
+        # walk backwards until we find a delimiter
+        for j in xrange(len(text) - 1, -1, -1):
+            if text[j] in DELIMITERS or lang in NON_WORD_DELIMITED_LANGS:
+                token.content = text[:j].rstrip(DELIMITERS)
+                if fits(tokens):
+                    return
+        # walk backwards ignoring delimiters
+        for j in xrange(len(text) - 1, -1, -1):
+            token.content = text[:j]
+            if fits(tokens):
+                return
+        warnings.warn('Failed to truncate text "{}". This indicates a logical error'.format(text))
 
     tokens = tokenize(text)
 
@@ -246,10 +270,7 @@ def shorten(text, permalink=None, permashortlink=None, permashortcitation=None,
     if 'media' in format:
         print('Brevity: "media" formatting has been removed; Media attachments no longer count against Twitter\'s character limit (https://dev.twitter.com/overview/api/upcoming-changes-to-tweets)', file=sys.stderr)
 
-    base_length = total_length(tokens)
-    citation_length = total_length(citation_tokens)
-
-    if base_length + citation_length <= target_length:
+    if fits(tokens + citation_tokens):
         tokens += citation_tokens
 
     else:
@@ -266,8 +287,7 @@ def shorten(text, permalink=None, permashortlink=None, permashortcitation=None,
             if token.required:
                 continue
 
-            over = total_length(tokens) - target_length
-            if over <= 0:
+            if fits(tokens):
                 # strip trailing whitespace and punctuation on the last token
                 if token.tag == 'text':
                     token.content = token.content.rstrip(DELIMITERS)
@@ -276,11 +296,9 @@ def shorten(text, permalink=None, permashortlink=None, permashortcitation=None,
             if token.tag == 'link':
                 del tokens[ii]
             elif token.tag == 'text':
-                toklen = token_length(token)
-                if over >= toklen:
-                    del tokens[ii]
+                if fits(tokens[:ii] + tokens[ii + 1:]):
+                    truncate_to_nearest_word(token, tokens)
                 else:
-                    token.content = truncate_to_nearest_word(
-                        token.content, toklen - over)
+                    del tokens[ii]
 
     return ''.join(t.content for t in tokens)
