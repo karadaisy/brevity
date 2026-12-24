@@ -87,8 +87,18 @@ Brevity's URL-recognition is based very heavily on
 [Tantek Çelik's](http://tantek.com) excellent
 [CASSIS](http://cassisjs.org).
 
+## Release instructions
+
+Here's how to make a new release and upload it to PyPI:
+
+```sh
+source ~/.venv/brevity/bin/activate.csh
+python setup.py clean build sdist
+twine upload dist/brevity-...
+```
+
 ## Changes
-- 0.2.18 - unreleased:
+- 0.2.18 - 2026-12-24:
   - add new `ellipsis`, `punctuation`, `weights`, and `lang` kwargs
   - support `link_length=None` to mean links count as normal characters
   - add new `target_length_bytes` kwarg to limit UTF-8 encoded length in bytes, and support `target_length=None` to mean no character limit
